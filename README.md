@@ -67,8 +67,9 @@ Measured throughput and the grid-sizing decision are in
 **Running locally from a OneDrive folder:** pass `--outdir` a path outside
 OneDrive (e.g. `--outdir C:/dqn_runs`), and pause OneDrive or move `.venv`
 out of it. Otherwise OneDrive tries to upload every 80 MB checkpoint and
-competes with training for the CPU; we measured a 5x slowdown from exactly
-this.
+competes with training for the CPU. OneDrive syncing plus other running
+applications slowed training about 5x in one of our sessions (details in
+`docs/timing-probe.md`).
 
 ## Layout
 
