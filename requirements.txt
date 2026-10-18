@@ -1,0 +1,5 @@
+torch
+minatar
+numpy
+matplotlib
+pytest
