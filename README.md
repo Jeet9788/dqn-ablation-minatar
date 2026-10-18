@@ -83,6 +83,7 @@ dqn_ablation/
   evaluate.py   greedy evaluation
   train.py      training loop with checkpoint/resume and CSV logging
   manifest.py   the 42-run grid and its completion state
+  restore.py    carries run folders between sessions without merging them
   analyze.py    metrics, figures, results table
   cli.py        probe / sweep / status / report
 tests/          one test file per module, plus the learning gate
