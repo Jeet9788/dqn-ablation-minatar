@@ -7,6 +7,8 @@ command again.
 from __future__ import annotations
 
 import argparse
+import multiprocessing as mp
+import os
 import tempfile
 import time
 from pathlib import Path
@@ -22,26 +24,59 @@ def _device() -> torch.device:
     return torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 
+def _run_one(job: tuple) -> tuple:
+    """Train one run in a worker process.
+
+    Top-level so it pickles for multiprocessing. A worker skips its run if
+    the session deadline has passed, so a sweep winding down near Kaggle's
+    cutoff does not start work it cannot finish.
+    """
+    spec, budget, outdir, deadline, single_thread = job
+    if single_thread:
+        # Several processes share the cores; letting each spawn its own
+        # intra-op thread pool just makes them fight.
+        torch.set_num_threads(1)
+    if deadline is not None and time.time() > deadline:
+        return spec, None, os.getpid()
+    started = time.monotonic()
+    train(CONFIGS[spec.config_name], spec.game, spec.seed,
+          budget, Path(outdir), _device())
+    return spec, time.monotonic() - started, os.getpid()
+
+
 def cmd_sweep(args: argparse.Namespace) -> None:
     outdir = Path(args.outdir)
-    device = _device()
-    print(f"device={device}  budget={args.budget}", flush=True)
+    workers = max(1, getattr(args, "workers", 1) or 1)
+    print(f"device={_device()}  budget={args.budget}  workers={workers}", flush=True)
     pending = pending_runs(outdir)
     print(f"{len(pending)} runs pending", flush=True)
-    session_started = time.monotonic()
-    for i, spec in enumerate(pending, start=1):
-        # Stop launching new runs once the session budget is spent, so the
-        # notebook exits cleanly instead of being killed by Kaggle's 12-hour
-        # cutoff mid-run. Whatever is unfinished stays pending for next time.
-        if args.max_hours and (time.monotonic() - session_started) > args.max_hours * 3600:
-            print(f"session budget of {args.max_hours}h reached; stopping", flush=True)
-            break
-        started = time.monotonic()
-        print(f"[{i}/{len(pending)}] {spec.config_name} {spec.game} seed{spec.seed}",
-              flush=True)
-        train(CONFIGS[spec.config_name], spec.game, spec.seed,
-              args.budget, outdir, device)
-        print(f"    done in {time.monotonic() - started:.0f}s", flush=True)
+
+    # Stop launching new runs once the session budget is spent, so the
+    # notebook exits cleanly instead of being killed by Kaggle's 12-hour
+    # cutoff mid-run. Whatever is unfinished stays pending for next time.
+    deadline = None
+    if args.max_hours is not None:
+        deadline = time.time() + args.max_hours * 3600
+
+    jobs = [(spec, args.budget, str(outdir), deadline, workers > 1) for spec in pending]
+
+    def report(i, result):
+        spec, seconds, pid = result
+        label = f"{spec.config_name} {spec.game} seed{spec.seed}"
+        if seconds is None:
+            print(f"[{i}/{len(jobs)}] skipped {label} (session budget spent) pid={pid}", flush=True)
+        else:
+            print(f"[{i}/{len(jobs)}] done {label} in {seconds:.0f}s pid={pid}", flush=True)
+
+    if workers == 1:
+        for i, job in enumerate(jobs, start=1):
+            report(i, _run_one(job))
+    else:
+        # chunksize=1 hands out one run at a time, so a slow config does not
+        # strand a batch of queued runs behind it in one worker.
+        with mp.get_context("spawn").Pool(workers) as pool:
+            for i, result in enumerate(pool.imap_unordered(_run_one, jobs, chunksize=1), start=1):
+                report(i, result)
     print(summarize(outdir), flush=True)
 
 
@@ -84,6 +119,8 @@ def main() -> None:
     p.add_argument("--budget", type=int, default=500_000)
     p.add_argument("--max-hours", type=float, default=None,
                    help="stop launching new runs after this many hours")
+    p.add_argument("--workers", type=int, default=1,
+                   help="parallel single-thread worker processes (use the core count)")
     p.set_defaults(func=cmd_sweep)
 
     p = sub.add_parser("probe", help="measure throughput")

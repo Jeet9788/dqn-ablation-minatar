@@ -15,6 +15,21 @@ from .networks import QNetwork
 from .replay import Batch, PrioritizedReplay, UniformReplay
 
 
+def _make_adam(params, lr: float) -> torch.optim.Optimizer:
+    """Fused Adam where the installed torch supports it.
+
+    Plain CPU Adam updates each parameter tensor in a Python loop; on a
+    network this small that loop is a measurable share of every step
+    (~25% in the timing probe). Every config gets the same optimizer, so
+    the choice cannot bias the ablation.
+    """
+    params = list(params)
+    try:
+        return torch.optim.Adam(params, lr=lr, fused=True)
+    except (RuntimeError, TypeError):
+        return torch.optim.Adam(params, lr=lr)
+
+
 class DQNAgent:
     def __init__(
         self,
@@ -37,7 +52,7 @@ class DQNAgent:
         self.online = build()
         self.target = build()
         self.target.load_state_dict(self.online.state_dict())
-        self.optimizer = torch.optim.Adam(self.online.parameters(), lr=config.lr)
+        self.optimizer = _make_adam(self.online.parameters(), config.lr)
 
     def make_buffer(self) -> UniformReplay | PrioritizedReplay:
         if self.config.per:

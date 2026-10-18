@@ -230,3 +230,11 @@ def test_noisy_target_uses_its_own_resampled_noise():
         c = agent.target(x)
         agent.target.reset_noise()
         assert not torch.allclose(c, agent.target(x))
+
+
+def test_optimizer_uses_fused_adam_when_available():
+    """Plain CPU Adam loops over parameter tensors in Python; the measured
+    probe showed fused Adam is ~25% faster on this workload. Identical
+    across configs, so it cannot bias the ablation."""
+    agent = make_agent("all")
+    assert agent.optimizer.defaults.get("fused") is True
