@@ -106,6 +106,24 @@ def cmd_probe(args: argparse.Namespace) -> None:
                   f"-> 42 runs = {42 * 500_000 / sps / 3600:5.1f} h serial", flush=True)
 
 
+def cmd_report(args: argparse.Namespace) -> None:
+    """Every figure and table in the paper, regenerated from the run CSVs."""
+    from . import analyze
+    from .manifest import GAMES
+
+    runs = analyze.load_runs(Path(args.outdir))
+    figdir = Path(args.figdir)
+    figdir.mkdir(parents=True, exist_ok=True)
+    agg = analyze.aggregate(runs)
+    for game in GAMES:
+        if any(g == game for (_c, g, _s) in runs):
+            analyze.plot_learning_curves(runs, game, figdir / f"curves_{game}.png")
+    if any(name == "base" for (name, _g) in agg):
+        analyze.plot_component_deltas(agg, figdir / "deltas.png")
+    analyze.write_results_table(agg, figdir / "results.md")
+    print(f"{len(runs)} finished runs -> {figdir}", flush=True)
+
+
 def cmd_status(args: argparse.Namespace) -> None:
     print(summarize(Path(args.outdir)))
 
@@ -126,6 +144,11 @@ def main() -> None:
     p = sub.add_parser("probe", help="measure throughput")
     p.add_argument("--steps", type=int, default=5_000)
     p.set_defaults(func=cmd_probe)
+
+    p = sub.add_parser("report", help="regenerate figures and tables from finished runs")
+    p.add_argument("--outdir", default="runs")
+    p.add_argument("--figdir", default="figures")
+    p.set_defaults(func=cmd_report)
 
     p = sub.add_parser("status", help="show grid completion")
     p.add_argument("--outdir", default="runs")
