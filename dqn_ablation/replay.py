@@ -137,3 +137,112 @@ class UniformReplay:
         self._dones = d["dones"]
         self._pos = int(d["pos"])
         self._size = int(d["size"])
+
+
+class SumTree:
+    """Binary tree whose internal nodes hold the sum of their children,
+    giving O(log n) proportional sampling and priority updates.
+
+    Leaves are padded to a power of two so that a left-to-right descent
+    visits leaves in index order; with an unpadded heap of, say, 100,000
+    leaves the descent order is a rotation of the indices, and find() no
+    longer means "the leaf whose cumulative priority covers this prefix".
+    """
+
+    def __init__(self, capacity: int):
+        self.capacity = capacity
+        self._offset = 1
+        while self._offset < capacity:
+            self._offset *= 2
+        self._nodes = np.zeros(2 * self._offset, dtype=np.float64)
+
+    def set(self, index: int, priority: float) -> None:
+        i = index + self._offset
+        self._nodes[i] = priority
+        i //= 2
+        while i >= 1:
+            self._nodes[i] = self._nodes[2 * i] + self._nodes[2 * i + 1]
+            i //= 2
+
+    def get(self, index: int) -> float:
+        return float(self._nodes[index + self._offset])
+
+    def total(self) -> float:
+        return float(self._nodes[1])
+
+    def max_priority(self) -> float:
+        return float(self._nodes[self._offset:self._offset + self.capacity].max())
+
+    def find(self, prefix_sum: float) -> int:
+        """Smallest leaf index whose cumulative priority exceeds prefix_sum."""
+        i = 1
+        while i < self._offset:
+            left = 2 * i
+            if prefix_sum < self._nodes[left]:
+                i = left
+            else:
+                prefix_sum -= self._nodes[left]
+                i = left + 1
+        return i - self._offset
+
+
+class PrioritizedReplay(UniformReplay):
+    """Proportional prioritized replay (Schaul et al., 2016).
+
+    Priority is (|td_error| + eps) ** alpha. The eps floor matters for more
+    than smoothing: without it a batch of exactly-zero TD errors drives the
+    tree total to zero and sampling divides by zero.
+    """
+
+    def __init__(self, capacity, obs_shape, rng, alpha: float = 0.5, eps: float = 1e-6):
+        super().__init__(capacity, obs_shape, rng)
+        self.alpha = alpha
+        self.eps = eps
+        self.beta = 1.0
+        self.tree = SumTree(capacity)
+
+    def set_beta(self, beta: float) -> None:
+        self.beta = beta
+
+    def add(self, obs, action, reward, next_obs, done) -> None:
+        index = self._pos
+        super().add(obs, action, reward, next_obs, done)
+        # Enter at maximum priority so every new transition is seen at least
+        # once before its real TD error is known.
+        initial = max(self.tree.max_priority(), self.eps ** self.alpha)
+        self.tree.set(index, initial)
+
+    def update_priorities(self, indices: np.ndarray, td_errors: np.ndarray) -> None:
+        priorities = (np.abs(td_errors) + self.eps) ** self.alpha
+        for index, priority in zip(np.asarray(indices), np.asarray(priorities)):
+            self.tree.set(int(index), float(priority))
+
+    def sample(self, batch_size: int) -> Batch:
+        if self._size == 0:
+            raise ValueError("cannot sample from an empty replay buffer")
+        total = self.tree.total()
+        # Stratified sampling: one draw per equal-width segment reduces
+        # variance relative to batch_size independent draws.
+        segment = total / batch_size
+        offsets = (np.arange(batch_size) + self.rng.random(batch_size)) * segment
+        indices = np.array([self.tree.find(float(o)) for o in offsets], dtype=np.int64)
+        # Float rounding at the very top of the range can step into the
+        # zero-priority padding; clamp back into the filled region.
+        indices = np.clip(indices, 0, self._size - 1)
+
+        leaf_priorities = np.array([self.tree.get(int(i)) for i in indices], dtype=np.float64)
+        probabilities = leaf_priorities / total
+        weights = (self._size * probabilities) ** (-self.beta)
+        weights = (weights / weights.max()).astype(np.float32)
+        return self._gather(indices, weights)
+
+    def state_dict(self) -> dict:
+        d = super().state_dict()
+        d["tree_nodes"] = self.tree._nodes
+        d["beta"] = self.beta
+        return d
+
+    def load_state_dict(self, d: dict) -> None:
+        super().load_state_dict(d)
+        self.tree._nodes = d["tree_nodes"]
+        self.beta = float(d["beta"])
