@@ -59,7 +59,14 @@ def train(
     outdir: Path,
     device: torch.device,
     session_limit: int | None = None,
+    deadline: float | None = None,
 ) -> Path:
+    """Train one run to `budget` steps, resuming from its checkpoint if any.
+
+    `session_limit` caps the steps done in this call; `deadline` is a
+    wall-clock time (time.time()) after which the run checkpoints and
+    returns. Either way the run stays resumable and gets no DONE marker.
+    """
     run_dir = Path(outdir) / run_id(config.name, game, seed)
     run_dir.mkdir(parents=True, exist_ok=True)
     csv_path = run_dir / "log.csv"
@@ -86,11 +93,16 @@ def train(
         # tensors. That makes a checkpoint a pickle, so it is only ever safe
         # to load one this pipeline wrote. Never load a checkpoint from an
         # untrusted source, including a Kaggle Dataset someone else shared.
-        ckpt = torch.load(ckpt_path, map_location=device, weights_only=False)
+        # Loaded onto the CPU: the saved RNG state must stay a CPU tensor for
+        # set_rng_state, and load_state_dict moves weights and optimizer state
+        # to the agent's device on its own.
+        ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=False)
         agent.load_state_dict(ckpt["agent"])
         buffer.load_state_dict(ckpt["buffer"])
         rng.bit_generator.state = ckpt["numpy_rng"]
         torch.set_rng_state(ckpt["torch_rng"])
+        if ckpt.get("cuda_rng") is not None and torch.cuda.is_available():
+            torch.cuda.set_rng_state_all(ckpt["cuda_rng"])
         start_step = int(ckpt["step"])
         elapsed_offset = float(ckpt["elapsed_seconds"])
         env = ckpt["env"]
@@ -100,6 +112,10 @@ def train(
         _truncate_csv_after(csv_path, start_step)
     else:
         obs = env.reset()
+        # No checkpoint means this run starts from step 0. Any rows already in
+        # the log came from an attempt killed before its first checkpoint; the
+        # replay is about to log those steps again.
+        _truncate_csv_after(csv_path, 0)
 
     if not csv_path.exists():
         with open(csv_path, "w", newline="") as f:
@@ -112,6 +128,8 @@ def train(
             "buffer": buffer.state_dict(),
             "numpy_rng": rng.bit_generator.state,
             "torch_rng": torch.get_rng_state(),
+            # NoisyNets draws its noise on the agent's device.
+            "cuda_rng": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,
             "step": step,
             "elapsed_seconds": elapsed,
             "env": env,
@@ -122,6 +140,9 @@ def train(
         # Write-then-rename, so a kill mid-save leaves the previous
         # checkpoint intact instead of a truncated one.
         tmp_path.replace(ckpt_path)
+        # Readable without unpickling the checkpoint, so restore.py can tell
+        # which of two copies of this run is further along.
+        (run_dir / "progress.txt").write_text(f"{step}\n")
 
     started = time.monotonic()
 
@@ -132,7 +153,11 @@ def train(
     if session_limit is not None:
         stop_at = min(budget, start_step + session_limit)
 
+    last_step = start_step
     for step in range(start_step + 1, stop_at + 1):
+        if deadline is not None and time.time() > deadline:
+            break
+        last_step = step
         epsilon = _epsilon(config, step)
         action = agent.act(obs, epsilon)
         next_obs, reward, done = env.step(action)
@@ -176,12 +201,12 @@ def train(
         if step % config.checkpoint_every == 0:
             save_checkpoint(step, elapsed_now())
 
-    if stop_at >= budget:
+    if last_step >= budget:
         done_path.write_text("ok\n")
         # The CSV is the deliverable; the checkpoint only existed to survive
         # interruption. Deleting it on completion keeps the whole 42-run grid
         # small enough to carry between Kaggle sessions as a Dataset.
         ckpt_path.unlink(missing_ok=True)
     else:
-        save_checkpoint(stop_at, elapsed_now())
+        save_checkpoint(last_step, elapsed_now())
     return csv_path

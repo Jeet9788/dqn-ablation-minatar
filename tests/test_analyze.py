@@ -165,3 +165,26 @@ def test_delta_spread_combines_component_and_base_variance(tmp_path):
     write_run(tmp_path, "double", "breakout", 2, [12.0])  # double std 4
     agg = aggregate(load_runs(tmp_path))
     assert np.isclose(delta_spread(agg, "double", "breakout"), 5.0)
+
+
+def test_load_runs_rejects_a_log_with_non_increasing_steps(tmp_path):
+    """A corrupted log must fail loudly rather than be averaged into a
+    figure."""
+    d = tmp_path / run_id("base", "breakout", 1)
+    d.mkdir(parents=True)
+    (d / "log.csv").write_text("step,eval_return,loss,epsilon,elapsed_seconds\n"
+                               "100,1,0,0,1\n200,2,0,0,2\n100,1,0,0,3\n")
+    (d / "DONE").write_text("ok\n")
+    with pytest.raises(ValueError, match="base__breakout__seed1"):
+        load_runs(tmp_path)
+
+
+def test_mean_band_averages_by_step_not_by_row(tmp_path):
+    """Seeds are averaged at matching steps. A seed missing an evaluation
+    must not shift every later point onto the wrong step."""
+    from dqn_ablation.analyze import _mean_band
+    a = np.array([[100, 1.0], [200, 2.0], [300, 3.0]])
+    b = np.array([[100, 3.0], [300, 5.0]])          # missing step 200
+    steps, mean, _std = _mean_band([a, b])
+    assert list(steps) == [100, 300]
+    assert np.allclose(mean, [2.0, 4.0])

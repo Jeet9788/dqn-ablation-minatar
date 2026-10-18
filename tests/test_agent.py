@@ -238,3 +238,14 @@ def test_optimizer_uses_fused_adam_when_available():
     across configs, so it cannot bias the ablation."""
     agent = make_agent("all")
     assert agent.optimizer.defaults.get("fused") is True
+
+
+def test_noisy_agent_explores_with_no_learning_steps_in_between():
+    """Final review, Important #1: before learn_start nothing calls learn(),
+    so act() itself must draw fresh noise, or the noisy configs fill their
+    buffer with one fixed policy while epsilon configs act near-uniformly."""
+    agent = make_agent("noisy")
+    agent.online.train()
+    obs = np.ones(OBS, dtype=np.float32)
+    actions = {agent.act(obs, epsilon=0.0) for _ in range(300)}
+    assert len(actions) > 1

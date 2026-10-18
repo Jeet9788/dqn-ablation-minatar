@@ -220,3 +220,42 @@ def test_elapsed_seconds_is_monotonic(tmp_path):
     path = train(tiny(), "breakout", 1, budget=1000, outdir=tmp_path, device=DEVICE)
     elapsed = [float(r["elapsed_seconds"]) for r in read_csv(path)]
     assert elapsed == sorted(elapsed)
+
+
+def test_rerun_after_kill_before_first_checkpoint_does_not_duplicate_rows(tmp_path):
+    """Final review, Critical #1: a run killed after logging rows but before
+    its first checkpoint restarts from step 0. Its stale rows must be dropped,
+    not appended to."""
+    cfg = tiny()
+    run_dir = tmp_path / run_id("base", "breakout", 1)
+    run_dir.mkdir(parents=True)
+    (run_dir / "log.csv").write_text(
+        "step,eval_return,loss,epsilon,elapsed_seconds\n"
+        "250,9.0,0.1,0.5,1.0\n500,9.0,0.1,0.4,2.0\n")
+    path = train(cfg, "breakout", 1, budget=1000, outdir=tmp_path, device=DEVICE)
+    assert [int(r["step"]) for r in read_csv(path)] == [250, 500, 750, 1000]
+
+
+def test_deadline_stops_an_in_flight_run_with_a_checkpoint(tmp_path):
+    """Final review, Important #2: when the session deadline passes, a run
+    already in progress must checkpoint and stop rather than be killed by
+    the platform's hard cutoff."""
+    import time as _time
+    cfg = tiny()
+    train(cfg, "breakout", 1, budget=1000, outdir=tmp_path, device=DEVICE,
+          deadline=_time.time() - 1)
+    run_dir = tmp_path / run_id("base", "breakout", 1)
+    assert (run_dir / "checkpoint.pt").exists()
+    assert not (run_dir / "DONE").exists()
+
+
+def test_run_stopped_by_deadline_resumes_to_the_same_result(tmp_path):
+    import time as _time
+    cfg = tiny()
+    whole = read_csv(train(cfg, "breakout", 1, budget=1000,
+                           outdir=tmp_path / "whole", device=DEVICE))
+    cut = tmp_path / "cut"
+    train(cfg, "breakout", 1, budget=1000, outdir=cut, device=DEVICE,
+          deadline=_time.time() - 1)
+    resumed = read_csv(train(cfg, "breakout", 1, budget=1000, outdir=cut, device=DEVICE))
+    assert [r["eval_return"] for r in whole] == [r["eval_return"] for r in resumed]

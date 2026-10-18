@@ -20,8 +20,13 @@ from .manifest import pending_runs, summarize
 from .train import train
 
 
-def _device() -> torch.device:
-    return torch.device("cuda" if torch.cuda.is_available() else "cpu")
+def _device(name: str = "cpu") -> torch.device:
+    """CPU by default: with a network this small the step loop is latency-
+    bound, and the timing probe found no case for the GPU. CUDA is opt-in
+    via --device cuda."""
+    if name == "cuda" and not torch.cuda.is_available():
+        raise SystemExit("--device cuda requested but CUDA is not available")
+    return torch.device(name)
 
 
 def _run_one(job: tuple) -> tuple:
@@ -31,7 +36,7 @@ def _run_one(job: tuple) -> tuple:
     the session deadline has passed, so a sweep winding down near Kaggle's
     cutoff does not start work it cannot finish.
     """
-    spec, budget, outdir, deadline, single_thread = job
+    spec, budget, outdir, deadline, single_thread, device = job
     if single_thread:
         # Several processes share the cores; letting each spawn its own
         # intra-op thread pool just makes them fight.
@@ -39,26 +44,30 @@ def _run_one(job: tuple) -> tuple:
     if deadline is not None and time.time() > deadline:
         return spec, None, os.getpid()
     started = time.monotonic()
+    # The deadline also reaches the run in progress: it checkpoints and
+    # stops instead of being killed mid-run by the platform's cutoff.
     train(CONFIGS[spec.config_name], spec.game, spec.seed,
-          budget, Path(outdir), _device())
+          budget, Path(outdir), _device(device), deadline=deadline)
     return spec, time.monotonic() - started, os.getpid()
 
 
 def cmd_sweep(args: argparse.Namespace) -> None:
     outdir = Path(args.outdir)
     workers = max(1, getattr(args, "workers", 1) or 1)
-    print(f"device={_device()}  budget={args.budget}  workers={workers}", flush=True)
+    device = getattr(args, "device", "cpu")
+    print(f"device={_device(device)}  budget={args.budget}  workers={workers}", flush=True)
     pending = pending_runs(outdir)
     print(f"{len(pending)} runs pending", flush=True)
 
-    # Stop launching new runs once the session budget is spent, so the
-    # notebook exits cleanly instead of being killed by Kaggle's 12-hour
-    # cutoff mid-run. Whatever is unfinished stays pending for next time.
+    # Once the session budget is spent, no new runs start and runs in
+    # progress checkpoint and stop, so the notebook exits cleanly before
+    # Kaggle's 12-hour cutoff. Unfinished runs stay pending for next time.
     deadline = None
     if args.max_hours is not None:
         deadline = time.time() + args.max_hours * 3600
 
-    jobs = [(spec, args.budget, str(outdir), deadline, workers > 1) for spec in pending]
+    jobs = [(spec, args.budget, str(outdir), deadline, workers > 1, device)
+            for spec in pending]
 
     def report(i, result):
         spec, seconds, pid = result
@@ -86,7 +95,7 @@ def cmd_probe(args: argparse.Namespace) -> None:
     Runs in a throwaway directory: a probe that wrote DONE markers into a
     persistent folder would turn every later probe into a zero-second no-op.
     """
-    device = _device()
+    device = _device(getattr(args, "device", "cpu"))
     print(f"device={device}  torch_threads={torch.get_num_threads()}", flush=True)
     with tempfile.TemporaryDirectory() as tmp:
         for name in ("base", "all"):
@@ -139,10 +148,12 @@ def main() -> None:
                    help="stop launching new runs after this many hours")
     p.add_argument("--workers", type=int, default=1,
                    help="parallel single-thread worker processes (use the core count)")
+    p.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
     p.set_defaults(func=cmd_sweep)
 
     p = sub.add_parser("probe", help="measure throughput")
     p.add_argument("--steps", type=int, default=5_000)
+    p.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
     p.set_defaults(func=cmd_probe)
 
     p = sub.add_parser("report", help="regenerate figures and tables from finished runs")

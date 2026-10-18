@@ -50,6 +50,10 @@ def load_runs(outdir: Path) -> dict[RunKey, np.ndarray]:
                     for r in csv.DictReader(f)]
         if not rows:
             continue
+        steps = [r[0] for r in rows]
+        if any(b <= a for a, b in zip(steps, steps[1:])):
+            raise ValueError(f"{run_dir.name}: log.csv steps are not strictly increasing; "
+                             "the log is corrupted and would distort every figure")
         runs[(config_name, game, int(seed_part.removeprefix("seed")))] = np.array(rows)
     return runs
 
@@ -115,11 +119,12 @@ def _style(ax) -> None:
 
 
 def _mean_band(curves: list[np.ndarray]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    # Seeds can differ in length if a run was cut short; the band covers the
-    # steps every seed reached.
-    length = min(len(c) for c in curves)
-    steps = curves[0][:length, 0]
-    stacked = np.stack([c[:length, 1] for c in curves])
+    # Average at matching steps, over the steps every seed reached. Aligning
+    # by row index instead would shift a seed missing one evaluation onto the
+    # wrong steps for the rest of the curve.
+    common = sorted(set.intersection(*(set(c[:, 0]) for c in curves)))
+    steps = np.array(common)
+    stacked = np.stack([c[np.isin(c[:, 0], steps), 1] for c in curves])
     return steps, stacked.mean(axis=0), stacked.std(axis=0)
 
 

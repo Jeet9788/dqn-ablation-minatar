@@ -69,6 +69,11 @@ class DQNAgent:
         # that is train mode, where NoisyNets' weight noise IS the
         # exploration; evaluate() switches to eval mode for greedy play.
         # Forcing eval here would leave the noisy configs never exploring.
+        if self.config.noisy and self.online.training:
+            # Fresh noise for every training action, as in Fortunato et al.
+            # Before learn_start nothing else resamples it, and a frozen
+            # sample is one fixed policy, not exploration.
+            self.online.reset_noise()
         with torch.no_grad():
             x = torch.as_tensor(obs, device=self.device).unsqueeze(0)
             return int(self.online(x).argmax(dim=1).item())
