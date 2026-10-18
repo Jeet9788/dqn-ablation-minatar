@@ -61,8 +61,14 @@ worker runs PyTorch single-threaded.
 to attach the code and carry progress between sessions.
 
 Measured throughput and the grid-sizing decision are in
-`docs/timing-probe.md`. On a 4-core laptop the full grid takes about
+`docs/timing-probe.md`. On a quiet 4-core laptop the full grid takes about
 21–23 hours.
+
+**Running locally from a OneDrive folder:** pass `--outdir` a path outside
+OneDrive (e.g. `--outdir C:/dqn_runs`), and pause OneDrive or move `.venv`
+out of it. Otherwise OneDrive tries to upload every 80 MB checkpoint and
+competes with training for the CPU; we measured a 5x slowdown from exactly
+this.
 
 ## Layout
 

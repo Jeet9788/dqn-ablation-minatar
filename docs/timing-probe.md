@@ -64,3 +64,34 @@ seed-major, so seeds 1 and 2 complete across all configurations before any
 seed-3 run starts. If time runs short, the paper reports two seeds and says
 so. Revisit this decision if the first Kaggle probe is more than 1.5x slower
 than the local numbers above.
+
+## Later the same day: a 5x slowdown, and its cause
+
+The learning gate (`docs/sanity-check.md`) ran at about 170 steps/sec for its
+first 40K steps, then slowed to roughly 35 steps/sec. Diagnosis:
+
+| Hypothesis | Test | Result |
+|---|---|---|
+| Evaluation episodes hitting the 10,000-step cap | Played 10 greedy episodes from the 50K checkpoint | Rejected: episodes last 38-82 steps; a full evaluation costs ~2 s |
+| Denormal floats in Adam state | Counted subnormals; reran with `torch.set_flush_denormal(True)` | Real but minor: 26% of Adam state is subnormal; flushing gives 29 -> 32 steps/sec |
+| The machine, not the code | Re-ran the morning probe with a fresh agent | Confirmed: a probe that took ~1 min in the morning did not finish in 10 min |
+
+Cause: CPU contention. The project folder is inside OneDrive. By mid-afternoon
+OneDrive had used 6,348 CPU-seconds and Explorer 5,063, syncing the 1 GB+
+virtual environment, `__pycache__` files, and test checkpoints, while other
+applications (a game, a video player, a browser) also ran. Load sat at 100%
+with the clock at 1.6 GHz.
+
+**What this means for running the sweep locally:**
+
+1. Write runs outside OneDrive, e.g. `--outdir C:/dqn_runs`. Four workers each
+   write an 80 MB checkpoint every 50K steps; inside a synced folder OneDrive
+   tries to upload every one of them.
+2. Move the virtual environment out of OneDrive, or pause OneDrive sync while
+   the sweep runs.
+3. Close games, video, and other heavy applications for the duration.
+
+Under contention like this the 21-23 hour local projection does not hold. The
+morning numbers are the best available measure of the code itself. **Kaggle
+avoids every one of these problems and is the recommended place to run the
+grid.**
