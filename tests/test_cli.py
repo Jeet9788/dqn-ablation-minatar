@@ -48,3 +48,15 @@ def test_report_writes_every_figure_and_table(tmp_path):
     for name in ("curves_breakout.png", "curves_space_invaders.png",
                  "deltas.png", "results.md"):
         assert (figs / name).stat().st_size > 0, name
+
+
+def test_sweep_restricted_to_one_seed_runs_only_that_seed(tmp_path):
+    """Splitting the grid across machines (laptop seed 1, Kaggle seeds 2-3)
+    needs each machine to touch only its own runs."""
+    from dqn_ablation.manifest import all_runs, is_done
+    args = sweep_args(tmp_path, workers=1)
+    args.seeds = [1]
+    cmd_sweep(args)
+    done = [s for s in all_runs() if is_done(tmp_path, s)]
+    assert len(done) == 14
+    assert {s.seed for s in done} == {1}

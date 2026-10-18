@@ -57,7 +57,12 @@ def cmd_sweep(args: argparse.Namespace) -> None:
     device = getattr(args, "device", "cpu")
     print(f"device={_device(device)}  budget={args.budget}  workers={workers}", flush=True)
     pending = pending_runs(outdir)
-    print(f"{len(pending)} runs pending", flush=True)
+    seeds = getattr(args, "seeds", None)
+    if seeds:
+        # Lets two machines split the grid (e.g. laptop seed 1, Kaggle 2-3)
+        # without both starting the same runs.
+        pending = [spec for spec in pending if spec.seed in seeds]
+    print(f"{len(pending)} runs pending" + (f" (seeds {seeds})" if seeds else ""), flush=True)
 
     # Once the session budget is spent, no new runs start and runs in
     # progress checkpoint and stop, so the notebook exits cleanly before
@@ -149,6 +154,8 @@ def main() -> None:
     p.add_argument("--workers", type=int, default=1,
                    help="parallel single-thread worker processes (use the core count)")
     p.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
+    p.add_argument("--seeds", type=int, nargs="+", default=None,
+                   help="only run these seeds, e.g. --seeds 1 (default: all)")
     p.set_defaults(func=cmd_sweep)
 
     p = sub.add_parser("probe", help="measure throughput")
