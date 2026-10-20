@@ -1,0 +1,17 @@
+device=cpu  budget=500000  workers=4
+14 runs pending (seeds [3])
+[1/14] done base breakout seed3 in 6462s pid=24024
+[2/14] done double breakout seed3 in 6898s pid=10804
+[3/14] done per breakout seed3 in 6988s pid=22292
+[4/14] done dueling breakout seed3 in 9840s pid=24680
+[5/14] done nstep breakout seed3 in 8033s pid=24024
+[6/14] done base space_invaders seed3 in 9412s pid=24680
+[7/14] done noisy breakout seed3 in 15329s pid=10804
+[8/14] done double space_invaders seed3 in 9683s pid=24024
+[9/14] done per space_invaders seed3 in 4592s pid=10804
+[10/14] done dueling space_invaders seed3 in 8020s pid=24680
+[11/14] done nstep space_invaders seed3 in 3887s pid=24024
+[12/14] done all breakout seed3 in 21692s pid=22292
+[13/14] done noisy space_invaders seed3 in 4900s pid=10804
+[14/14] done all space_invaders seed3 in 7330s pid=24680
+{'total': 42, 'done': 42, 'pending': 0}

@@ -114,6 +114,57 @@ def delta_spread(agg: dict[tuple[str, str], dict], name: str, game: str) -> floa
     return float(np.hypot(agg[(name, game)]["final_std"], agg[("base", game)]["final_std"]))
 
 
+def component_stats(runs: dict[RunKey, np.ndarray], game: str,
+                    metric: str = "final") -> dict[str, dict]:
+    """Each component's change vs. base, with a Welch 95% CI and p-value.
+
+    Seeds are independent samples, not pairs: a shared seed number gives the
+    same environment stream, but the agents diverge after the first update.
+    With three seeds a test has little power, so an unresolved delta means
+    "not distinguishable at this budget", not "no effect"."""
+    from scipy import stats
+
+    score = final_score if metric == "final" else normalized_auc
+
+    def scores(name):
+        return [score(c) for (cfg, g, _s), c in sorted(runs.items())
+                if cfg == name and g == game]
+
+    base = scores("base")
+    out: dict[str, dict] = {}
+    for name in CONFIGS:
+        comp = scores(name)
+        if name == "base" or not comp:
+            continue
+        test = stats.ttest_ind(comp, base, equal_var=False)
+        ci = test.confidence_interval(0.95)
+        out[name] = {
+            "delta": float(np.mean(comp) - np.mean(base)),
+            "ci_low": float(ci.low),
+            "ci_high": float(ci.high),
+            "p": float(test.pvalue),
+        }
+    return out
+
+
+def write_stats_table(runs: dict[RunKey, np.ndarray], out_path: Path) -> None:
+    games = sorted({g for (c, g, _s) in runs if c == "base"})
+    lines = ["| config | game | Δ final | 95% CI (final) | p (final) "
+             "| Δ AUC | 95% CI (AUC) | p (AUC) |",
+             "|---|---|---|---|---|---|---|---|"]
+    for game in games:
+        final = component_stats(runs, game, "final")
+        auc = component_stats(runs, game, "auc")
+        for name in final:
+            f, a = final[name], auc[name]
+            lines.append(
+                f"| {name} | {game} | {f['delta']:+.2f} | "
+                f"[{f['ci_low']:+.2f}, {f['ci_high']:+.2f}] | {f['p']:.3f} | "
+                f"{a['delta']:+.2f} | [{a['ci_low']:+.2f}, {a['ci_high']:+.2f}] | "
+                f"{a['p']:.3f} |")
+    out_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 def _style(ax) -> None:
     ax.grid(True, color=GRID, linewidth=0.8)
     ax.set_axisbelow(True)
@@ -176,7 +227,7 @@ def plot_learning_curves(runs: dict[RunKey, np.ndarray], game: str, out_path: Pa
     for ax in axes[:, 0]:
         ax.set_ylabel("mean eval return", fontsize=8, color=INK)
     fig.suptitle(f"MinAtar {game.replace('_', ' ').title()}: each component vs. base "
-                 "(mean ± 1 std across seeds)", fontsize=10, color=INK, x=0.01, ha="left")
+                 "(mean Â± 1 std across seeds)", fontsize=10, color=INK, x=0.01, ha="left")
     fig.tight_layout()
     fig.savefig(out_path, dpi=200)
     plt.close(fig)

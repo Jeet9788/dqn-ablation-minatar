@@ -149,6 +149,8 @@ def cmd_report(args: argparse.Namespace) -> None:
     if any(name == "base" for (name, _g) in agg):
         analyze.plot_component_deltas(agg, figdir / "deltas.png")
     analyze.write_results_table(agg, figdir / "results.md")
+    if any(name == "base" for (name, _g) in agg):
+        analyze.write_stats_table(runs, figdir / "stats.md")
     print(f"{len(runs)} finished runs -> {figdir}", flush=True)
 
 

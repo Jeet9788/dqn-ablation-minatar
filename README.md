@@ -2,9 +2,11 @@
 
 CSCE 642 Deep Reinforcement Learning, Fall 2026: Jeet Patel and Yash Patil.
 
-Rainbow (Hessel et al., 2018) ranked five DQN improvements by ablating them at
-10 million frames. This project asks whether that ranking holds at a budget
-students actually work with: **500,000 environment steps**. One DQN
+Rainbow (Hessel et al., 2018) ranked six DQN improvements by ablating them
+over 200 million Atari frames, and Obando-Ceron & Castro (2021) repeated the
+study on MinAtar. This project tests five of them (all but distributional RL)
+at a budget students actually work with: **500,000 environment steps**, a
+tenth of MinAtar's standard 5 million (Young & Tian, 2019). One DQN
 implementation is trained in seven configurations on two MinAtar games with
 three seeds each (42 runs), and each component's contribution is measured
 against the vanilla baseline.
@@ -21,6 +23,23 @@ against the vanilla baseline.
 
 Every configuration shares one code path and identical hyperparameters
 (`dqn_ablation/config.py`); a test enforces it.
+
+## Results
+
+All 42 runs finished (93.8 CPU-hours on a 4-core laptop). The logs are in
+`results/logs/`; `python -m dqn_ablation.cli report --outdir results/logs`
+regenerates everything in `figures/`:
+
+- `curves_breakout.png`, `curves_space_invaders.png`: learning curves, mean ± 1 std over 3 seeds
+- `deltas.png`: each component's final-score change vs. base
+- `results.md`: final score and normalized AUC per config and game
+- `stats.md`: each delta with a Welch 95% CI and p-value
+
+At three seeds no single component's effect is statistically resolved
+(every 95% CI includes zero). The direction of the effects is still
+informative: n-step returns are the strongest single component on both games,
+matching both reference studies; prioritized replay, which Hessel et al.
+found most crucial, gives no measurable gain here.
 
 ## Setup
 
@@ -48,7 +67,7 @@ pass while an agent learns nothing.
 python -m dqn_ablation.cli probe                      # throughput on this machine
 python -m dqn_ablation.cli sweep --workers 4          # the 42-run grid
 python -m dqn_ablation.cli status                     # how many runs are done
-python -m dqn_ablation.cli report                     # figures/ and results.md
+python -m dqn_ablation.cli report                     # figures/, results.md, stats.md
 ```
 
 `sweep` can be stopped and restarted at any time. Finished runs are skipped,
@@ -84,11 +103,13 @@ dqn_ablation/
   train.py      training loop with checkpoint/resume and CSV logging
   manifest.py   the 42-run grid and its completion state
   restore.py    carries run folders between sessions without merging them
-  analyze.py    metrics, figures, results table
+  analyze.py    metrics, figures, results and significance tables
   cli.py        probe / sweep / status / report
 tests/          one test file per module, plus the learning gate
 notebooks/      Kaggle driver
 docs/           design spec, implementation plan, probe and sanity results
+results/logs/   the 42 run logs the paper reports
+figures/        generated figures and tables
 ```
 
 Each run writes `runs/<config>__<game>__seed<N>/log.csv` with columns

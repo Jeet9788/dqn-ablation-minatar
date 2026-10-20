@@ -204,3 +204,56 @@ def test_mean_band_uses_sample_std():
     b = np.array([[100, 3.0]])
     _steps, _mean, std = _mean_band([a, b])
     assert np.allclose(std, [np.sqrt(2)])
+
+
+# --- significance of each component's delta ----------------------------------
+
+def _runs_with_finals(tmp_path, values_by_config, game="breakout"):
+    for name, values in values_by_config.items():
+        for seed, v in enumerate(values, start=1):
+            write_run(tmp_path, name, game, seed, [v])
+    return load_runs(tmp_path)
+
+
+def test_component_stats_reports_delta_with_a_confidence_interval(tmp_path):
+    from dqn_ablation.analyze import component_stats
+    runs = _runs_with_finals(tmp_path, {"base": [10.0, 11.0, 12.0],
+                                        "double": [20.0, 21.0, 22.0]})
+    s = component_stats(runs, "breakout")["double"]
+    assert np.isclose(s["delta"], 10.0)
+    assert s["ci_low"] < 10.0 < s["ci_high"]
+    assert s["ci_low"] > 0                  # a clean 10-point gap is resolved
+    assert s["p"] < 0.01
+
+
+def test_component_stats_does_not_resolve_overlapping_seeds(tmp_path):
+    """With three seeds, a gap smaller than the seed spread must not be
+    reported as significant: that is the whole caution of the paper."""
+    from dqn_ablation.analyze import component_stats
+    runs = _runs_with_finals(tmp_path, {"base": [5.0, 15.0, 25.0],
+                                        "nstep": [8.0, 18.0, 28.0]})
+    s = component_stats(runs, "breakout")["nstep"]
+    assert np.isclose(s["delta"], 3.0)
+    assert s["ci_low"] < 0 < s["ci_high"]
+    assert s["p"] > 0.05
+
+
+def test_component_stats_can_use_auc(tmp_path):
+    from dqn_ablation.analyze import component_stats
+    runs = _runs_with_finals(tmp_path, {"base": [1.0, 2.0, 3.0],
+                                        "per": [2.0, 3.0, 4.0]})
+    s = component_stats(runs, "breakout", metric="auc")["per"]
+    assert np.isclose(s["delta"], 1.0)
+
+
+def test_stats_table_lists_every_component_and_game(tmp_path):
+    from dqn_ablation.analyze import write_stats_table
+    for game in ("breakout", "space_invaders"):
+        for name in ("base", "double", "noisy"):
+            for seed in (1, 2, 3):
+                write_run(tmp_path, name, game, seed, [float(seed), float(seed + 1)])
+    out = tmp_path / "stats.md"
+    write_stats_table(load_runs(tmp_path), out)
+    text = out.read_text()
+    for token in ("double", "noisy", "breakout", "space_invaders", "95% CI", "p"):
+        assert token in text
