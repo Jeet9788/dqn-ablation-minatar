@@ -41,6 +41,29 @@ informative: n-step returns are the strongest single component on both games,
 matching both reference studies; prioritized replay, which Hessel et al.
 found most crucial, gives no measurable gain here.
 
+## Deliverables
+
+`deliverables/` holds the submitted documents, built from the run logs by the
+scripts in `paper/` (numbers in the text are computed, not typed):
+
+| File | Built by |
+|---|---|
+| `CSCE642_LiteratureSurvey_Patel_Patil.docx` / `.pdf` | `paper/build_survey.py` |
+| `CSCE642_FinalPaper_Patel_Patil.docx` / `.pdf` | `paper/build_paper.py` |
+| `CSCE642_Presentation_Patel_Patil.pptx` (script in speaker notes) | `paper/build_slides.py` |
+| `video_script.md` | `paper/build_slides.py` |
+
+```bash
+cd paper
+PYTHONPATH=.. ../.venv/Scripts/python build_survey.py
+PYTHONPATH=.. ../.venv/Scripts/python build_paper.py
+PYTHONPATH=.. ../.venv/Scripts/python build_slides.py
+```
+
+These need `python-docx`, `python-pptx`, and `scipy` (`pip install python-docx python-pptx scipy`).
+Every reference in `paper/common.py` was checked against arXiv, Crossref, or
+the publisher's page.
+
 ## Setup
 
 ```bash
@@ -54,7 +77,7 @@ python -m venv .venv
 ## Tests
 
 ```bash
-python -m pytest tests/ -q -m "not slow"     # ~110 tests, a few minutes
+python -m pytest tests/ -q -m "not slow"     # 160 tests, a few minutes
 python -m pytest tests/test_learning.py -m slow -s   # learning gate, ~15 min
 ```
 
@@ -105,6 +128,7 @@ dqn_ablation/
   restore.py    carries run folders between sessions without merging them
   analyze.py    metrics, figures, results and significance tables
   cli.py        probe / sweep / status / report
+paper/          builders for the survey, paper, and slides
 tests/          one test file per module, plus the learning gate
 notebooks/      Kaggle driver
 docs/           design spec, implementation plan, probe and sanity results

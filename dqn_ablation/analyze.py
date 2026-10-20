@@ -227,7 +227,7 @@ def plot_learning_curves(runs: dict[RunKey, np.ndarray], game: str, out_path: Pa
     for ax in axes[:, 0]:
         ax.set_ylabel("mean eval return", fontsize=8, color=INK)
     fig.suptitle(f"MinAtar {game.replace('_', ' ').title()}: each component vs. base "
-                 "(mean Â± 1 std across seeds)", fontsize=10, color=INK, x=0.01, ha="left")
+                 "(mean ± 1 std across seeds)", fontsize=10, color=INK, x=0.01, ha="left")
     fig.tight_layout()
     fig.savefig(out_path, dpi=200)
     plt.close(fig)
