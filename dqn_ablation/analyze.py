@@ -75,6 +75,12 @@ def final_score(curve: np.ndarray, tail_fraction: float = 0.1) -> float:
     return float(curve[-k:, 1].mean())
 
 
+def _seed_std(values) -> float:
+    """Sample std across seeds (ddof=1); with only 3 seeds the population
+    std would understate the spread. A single seed has no spread: 0, not NaN."""
+    return float(np.std(values, ddof=1)) if len(values) > 1 else 0.0
+
+
 def aggregate(runs: dict[RunKey, np.ndarray]) -> dict[tuple[str, str], dict]:
     grouped: dict[tuple[str, str], list[np.ndarray]] = {}
     for (config_name, game, _seed), curve in runs.items():
@@ -86,9 +92,9 @@ def aggregate(runs: dict[RunKey, np.ndarray]) -> dict[tuple[str, str], dict]:
         finals = [final_score(c) for c in curves]
         out[key] = {
             "auc_mean": float(np.mean(aucs)),
-            "auc_std": float(np.std(aucs)),
+            "auc_std": _seed_std(aucs),
             "final_mean": float(np.mean(finals)),
-            "final_std": float(np.std(finals)),
+            "final_std": _seed_std(finals),
             "n_seeds": len(curves),
         }
     return out
@@ -125,7 +131,8 @@ def _mean_band(curves: list[np.ndarray]) -> tuple[np.ndarray, np.ndarray, np.nda
     common = sorted(set.intersection(*(set(c[:, 0]) for c in curves)))
     steps = np.array(common)
     stacked = np.stack([c[np.isin(c[:, 0], steps), 1] for c in curves])
-    return steps, stacked.mean(axis=0), stacked.std(axis=0)
+    std = stacked.std(axis=0, ddof=1) if len(curves) > 1 else np.zeros(len(steps))
+    return steps, stacked.mean(axis=0), std
 
 
 def _draw_curve(ax, curves, color, label) -> None:

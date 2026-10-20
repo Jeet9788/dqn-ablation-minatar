@@ -84,7 +84,15 @@ def test_aggregate_reports_mean_std_and_seed_count(tmp_path):
     entry = agg[("base", "breakout")]
     assert entry["n_seeds"] == 3
     assert np.isclose(entry["final_mean"], 4.0)
-    assert np.isclose(entry["final_std"], np.std([2.0, 4.0, 6.0]))
+    # Sample std (ddof=1): with 3 seeds the population std understates the
+    # spread by about 18%.
+    assert np.isclose(entry["final_std"], np.std([2.0, 4.0, 6.0], ddof=1))
+
+
+def test_single_seed_reports_zero_spread_not_nan(tmp_path):
+    write_run(tmp_path, "base", "breakout", 1, [5.0])
+    entry = aggregate(load_runs(tmp_path))[("base", "breakout")]
+    assert entry["final_std"] == 0.0 and entry["auc_std"] == 0.0
 
 
 def test_aggregate_separates_games(tmp_path):
@@ -160,11 +168,11 @@ def test_delta_spread_combines_component_and_base_variance(tmp_path):
     the component's would overstate how clean the delta is."""
     from dqn_ablation.analyze import delta_spread
     write_run(tmp_path, "base", "breakout", 1, [0.0])
-    write_run(tmp_path, "base", "breakout", 2, [6.0])     # base std 3
+    write_run(tmp_path, "base", "breakout", 2, [6.0])     # base std 3*sqrt2
     write_run(tmp_path, "double", "breakout", 1, [4.0])
-    write_run(tmp_path, "double", "breakout", 2, [12.0])  # double std 4
+    write_run(tmp_path, "double", "breakout", 2, [12.0])  # double std 4*sqrt2
     agg = aggregate(load_runs(tmp_path))
-    assert np.isclose(delta_spread(agg, "double", "breakout"), 5.0)
+    assert np.isclose(delta_spread(agg, "double", "breakout"), 5.0 * np.sqrt(2))
 
 
 def test_load_runs_rejects_a_log_with_non_increasing_steps(tmp_path):
@@ -188,3 +196,11 @@ def test_mean_band_averages_by_step_not_by_row(tmp_path):
     steps, mean, _std = _mean_band([a, b])
     assert list(steps) == [100, 300]
     assert np.allclose(mean, [2.0, 4.0])
+
+
+def test_mean_band_uses_sample_std():
+    from dqn_ablation.analyze import _mean_band
+    a = np.array([[100, 1.0]])
+    b = np.array([[100, 3.0]])
+    _steps, _mean, std = _mean_band([a, b])
+    assert np.allclose(std, [np.sqrt(2)])

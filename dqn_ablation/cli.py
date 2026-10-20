@@ -42,13 +42,18 @@ def _run_one(job: tuple) -> tuple:
         # intra-op thread pool just makes them fight.
         torch.set_num_threads(1)
     if deadline is not None and time.time() > deadline:
-        return spec, None, os.getpid()
+        return spec, None, os.getpid(), None
     started = time.monotonic()
-    # The deadline also reaches the run in progress: it checkpoints and
-    # stops instead of being killed mid-run by the platform's cutoff.
-    train(CONFIGS[spec.config_name], spec.game, spec.seed,
-          budget, Path(outdir), _device(device), deadline=deadline)
-    return spec, time.monotonic() - started, os.getpid()
+    try:
+        # The deadline also reaches the run in progress: it checkpoints and
+        # stops instead of being killed mid-run by the platform's cutoff.
+        train(CONFIGS[spec.config_name], spec.game, spec.seed,
+              budget, Path(outdir), _device(device), deadline=deadline)
+    except Exception as exc:  # noqa: BLE001
+        # One bad run (a corrupt checkpoint, a MemoryError) must not take
+        # down the other runs of an overnight sweep. It stays pending.
+        return spec, None, os.getpid(), f"{type(exc).__name__}: {exc}"
+    return spec, time.monotonic() - started, os.getpid(), None
 
 
 def cmd_sweep(args: argparse.Namespace) -> None:
@@ -74,10 +79,15 @@ def cmd_sweep(args: argparse.Namespace) -> None:
     jobs = [(spec, args.budget, str(outdir), deadline, workers > 1, device)
             for spec in pending]
 
+    failed = []
+
     def report(i, result):
-        spec, seconds, pid = result
+        spec, seconds, pid, error = result
         label = f"{spec.config_name} {spec.game} seed{spec.seed}"
-        if seconds is None:
+        if error is not None:
+            failed.append(label)
+            print(f"[{i}/{len(jobs)}] FAILED {label}: {error} pid={pid}", flush=True)
+        elif seconds is None:
             print(f"[{i}/{len(jobs)}] skipped {label} (session budget spent) pid={pid}", flush=True)
         else:
             print(f"[{i}/{len(jobs)}] done {label} in {seconds:.0f}s pid={pid}", flush=True)
@@ -92,6 +102,10 @@ def cmd_sweep(args: argparse.Namespace) -> None:
             for i, result in enumerate(pool.imap_unordered(_run_one, jobs, chunksize=1), start=1):
                 report(i, result)
     print(summarize(outdir), flush=True)
+    if failed:
+        print(f"{len(failed)} run(s) failed: {', '.join(failed)}. "
+              "Fix the cause and rerun the same command to retry them.", flush=True)
+        raise SystemExit(1)
 
 
 def cmd_probe(args: argparse.Namespace) -> None:

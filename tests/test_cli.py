@@ -60,3 +60,23 @@ def test_sweep_restricted_to_one_seed_runs_only_that_seed(tmp_path):
     done = [s for s in all_runs() if is_done(tmp_path, s)]
     assert len(done) == 14
     assert {s.seed for s in done} == {1}
+
+
+def test_one_crashing_run_does_not_stop_the_rest(tmp_path, capsys):
+    """A run that raises (here: a corrupt checkpoint) is reported and the
+    sweep carries on with every other run, then exits non-zero so the
+    failure is not missed."""
+    import pytest
+    from dqn_ablation.manifest import all_runs, is_done
+    from dqn_ablation.train import run_id
+    bad = tmp_path / run_id("base", "breakout", 1)
+    bad.mkdir(parents=True)
+    (bad / "checkpoint.pt").write_bytes(b"not a checkpoint")
+    args = sweep_args(tmp_path, workers=1)
+    args.seeds = [1]
+    with pytest.raises(SystemExit) as exc:
+        cmd_sweep(args)
+    assert exc.value.code == 1
+    done = [s for s in all_runs() if is_done(tmp_path, s)]
+    assert len(done) == 13
+    assert "FAILED base breakout seed1" in capsys.readouterr().out
