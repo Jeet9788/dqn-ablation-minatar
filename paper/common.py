@@ -21,6 +21,8 @@ AUTHORS = "Jeet Patel and Yash Patil"
 COURSE = "CSCE 642: Deep Reinforcement Learning, Fall 2026, Texas A&M University"
 
 REFERENCES = {
+    "anthropic2026": "Anthropic. (2026). Claude (Opus 5 family) [Large language model]. Used via Claude Code, "
+                     "October–December 2026. https://claude.ai",
     "agarwal2021": "Agarwal, R., Schwarzer, M., Castro, P. S., Courville, A., & Bellemare, M. G. (2021). "
                    "Deep reinforcement learning at the edge of the statistical precipice. "
                    "Advances in Neural Information Processing Systems 34 (NeurIPS 2021). arXiv:2108.13264.",
@@ -78,7 +80,7 @@ REFERENCES = {
 }
 
 AI_DISCLOSURE = (
-    "AI use disclosure. Following the course policy, we used Claude (Anthropic), an AI assistant, to help "
+    "AI use disclosure. Following the course policy, we used Claude (Anthropic, 2026), an AI assistant, to help "
     "implement and test the code, to draft and edit this text, and to locate sources. We ran every "
     "experiment ourselves; every number and figure comes from our own runs (logs in results/logs of the "
     "repository). We checked each reference against arXiv, Crossref, or the publisher's page, and checked "

@@ -6,3 +6,8 @@ checkpoints/
 *.pt
 .venv/
 venv/
+
+# Student UINs and the report that prints them stay local
+paper/authors_local.json
+deliverables/CSCE642_FinalPaper_*
+deliverables/*_source.zip
