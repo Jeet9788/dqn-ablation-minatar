@@ -115,7 +115,7 @@ def build() -> None:
     # ------------------------------------------------------------ introduction
     doc.add_heading("1. Introduction and motivation", level=1)
     para(doc, "Deep Q-Networks (Mnih et al., 2015) showed that Q-learning with a neural network could play "
-              "Atari games from pixels. A string of follow-up papers then each fixed one weakness: "
+              "Atari games from raw pixels. Then came the patches. Each follow-up paper fixed one weakness: "
               "overestimated values (van Hasselt et al., 2016), an inefficient network head (Wang et al., "
               "2016), uniform replay sampling (Schaul et al., 2016), one-step credit assignment (Sutton, 1988), "
               "and undirected exploration (Fortunato et al., 2018). Hessel et al. (2018) combined them into "
@@ -124,17 +124,17 @@ def build() -> None:
               "difference. Obando-Ceron and Castro (2021) repeated the study on smaller environments, including "
               "MinAtar (Young & Tian, 2019), and found broadly similar conclusions with notable per-environment "
               "differences.")
-    para(doc, "Here is the problem we care about. Both studies used budgets far beyond a course project: "
+    para(doc, "This project started from a practical worry. Both studies used budgets far beyond a course project: "
               "200 million frames per Atari game, or roughly 12 hours of GPU time per MinAtar agent. Yet "
               "people with small budgets pick components using exactly these rankings. If a component only "
               "pays off after millions of steps, adding it to a short run costs implementation effort and "
-              "compute and buys nothing. There are concrete reasons to expect the ranking to shift. n-step "
+              "compute and buys nothing. And we had concrete reasons to suspect the ranking might shift. n-step "
               "returns and double Q-learning act from the first update, since one shortens credit assignment "
               "and the other corrects a bias that exists at initialization. Prioritized replay needs a full "
               "buffer whose TD errors actually differ, and NoisyNets must learn its exploration scale by "
               "gradient descent before it can compete with a tuned ε-greedy schedule.")
-    para(doc, "So our research question is: at 500,000 environment steps, does each component's contribution "
-              "match the ranking published at large budgets? Our contributions are:")
+    para(doc, "Our research question, then: at 500,000 environment steps, does each component's contribution "
+              "match the ranking published at large budgets? We contribute three things:")
     bullet(doc, "A from-scratch DQN implementation in which five components switch on one at a time with every "
                 "other hyperparameter held identical (enforced by a unit test), plus crash-safe, deterministic, "
                 "resumable training.")
@@ -145,26 +145,26 @@ def build() -> None:
 
     # --------------------------------------------------------- problem setup
     doc.add_heading("2. Problem formulation: what is sequential here", level=1)
-    para(doc, "Each game is an episodic Markov decision process (Sutton & Barto, 2018, Ch. 3), and the agent "
-              "must learn a policy for it from interaction alone.")
+    para(doc, "We treat each game as an episodic Markov decision process (Sutton & Barto, 2018, Ch. 3). The "
+              "agent never sees the rules; it learns a policy from interaction alone.")
     bullet(doc, "a 10 × 10 grid with one binary channel per object type: 4 channels in Breakout (paddle, "
                 "ball, ball trail, bricks) and 6 in Space Invaders (cannon, aliens, two alien-direction channels, "
                 "and friendly and enemy bullets). The trail and direction channels encode motion, so a single "
                 "frame is enough to act on, and we do not stack frames.", "State:")
-    bullet(doc, "MinAtar's full set of 6 actions (no-op, left, up, right, down, fire), of which only some "
-                "matter in each game. We did not restrict the action set, so the agent has to learn which "
-                "actions are useless.", "Actions:")
+    bullet(doc, "MinAtar's full set of 6 actions (no-op, left, up, right, down, fire). Only some of them do "
+                "anything in a given game; pressing up in Breakout, for instance, does nothing. We left the full "
+                "set in place, so figuring out which actions are useless is part of the agent's job.", "Actions:")
     bullet(doc, "+1 for each brick broken (Breakout) or alien shot (Space Invaders), 0 otherwise. An episode ends "
                 "when the ball passes the paddle or the cannon is hit; there is no time limit.", "Reward and termination:")
     bullet(doc, "deterministic game logic plus sticky actions: with probability 0.1 the environment repeats "
                 "the previous action instead of the chosen one (Machado et al., 2018). Space Invaders also "
                 "speeds up as waves are cleared.", "Transitions:")
     bullet(doc, "maximize the expected discounted return with γ = 0.99.", "Objective:")
-    para(doc, "The problem is sequential in the sense that matters for RL: rewards are delayed. In Breakout, the "
-              "action that earns a brick is the paddle movement that met the ball several steps earlier; "
-              "in Space Invaders, dodging now determines whether there is a later in which to score. An agent "
-              "must therefore assign credit backward through time, which is exactly what TD bootstrapping, "
-              "n-step returns, and replay are designed to do. Our experimental unit sits one level above this: "
+    para(doc, "Why is this genuinely sequential? Because rewards arrive late. In Breakout, the action that "
+              "really earns a brick is the paddle movement that met the ball several steps before the brick "
+              "breaks. In Space Invaders, dodging a bullet now decides whether there is any later in which to "
+              "score. So the agent has to push credit backward through time, and TD bootstrapping, n-step "
+              "returns, and replay are all tools for doing exactly that. Our experiment sits one level up: "
               "each run is a full learning process, and we compare learning processes that differ in exactly "
               "one algorithmic component.")
 
@@ -176,7 +176,7 @@ def build() -> None:
               "Q-learning (Sutton & Barto, 2018, Ch. 6 and 9–10) with two stabilizers, replay and the target "
               "network. They are needed because DQN combines function approximation, bootstrapping, and "
               "off-policy learning, the combination Sutton and Barto (2018, Sec. 11.3) call the deadly triad. "
-              "The five components we study each change one piece of this recipe:")
+              "Each of the five components we study swaps out one piece of this recipe:")
     bullet(doc, "the online network selects the next action and the target network evaluates it, "
                 "y = r + γ Q(s′, argmaxₐ′ Q(s′, a′; θ); θ⁻). This is the deep version of double learning, which "
                 "Sutton and Barto (2018, Sec. 6.7) introduce as the cure for maximization bias (van Hasselt et "
@@ -204,8 +204,8 @@ def build() -> None:
               "On methodology, Henderson et al. (2018) showed that random seeds alone can produce statistically "
               "different learning curves; Colas et al. (2018) recommend Welch's t-test and a power analysis to "
               "choose the number of seeds; Agarwal et al. (2021) show that point estimates from few runs can "
-              "reverse conclusions and recommend interval estimates. Our literature survey discusses all of "
-              "these in more detail.")
+              "reverse conclusions and recommend interval estimates. These three papers shaped how we report "
+              "results more than any others; our literature survey covers all of this work in more detail.")
 
     # ----------------------------------------------------------------- methods
     doc.add_heading("4. Method", level=1)
@@ -214,19 +214,22 @@ def build() -> None:
               "filters and stride 1, a 128-unit fully connected layer, and a Q-value head. With dueling on, the "
               "fully connected part becomes two 128-unit streams; with noisy on, every fully connected layer "
               "becomes a noisy layer. We trained seven configurations: base (vanilla DQN), each component "
-              "alone, and all five together (all). Every configuration is an instance of one frozen dataclass "
-              "whose defaults hold the shared hyperparameters, so only the component flags can differ, and a "
-              "unit test fails if anything else does. The agent performs one gradient update per environment "
+              "alone, and all five together (all). We were wary of a subtle failure here: a stray "
+              "hyperparameter differing between two configurations would quietly ruin the comparison. So every "
+              "configuration is an instance of one frozen dataclass whose defaults hold the shared values, and a "
+              "unit test fails if anything besides the component flags differs. The agent performs one gradient update per environment "
               "step after a 5,000-step warm-up, and evaluates by playing 10 greedy episodes every 10,000 steps "
               "(noisy layers use their mean weights during evaluation).")
     doc.add_heading("4.2 Hyperparameters and how we chose them", level=2)
-    para(doc, "We did not tune anything. Every value was fixed in our design document before the first run "
+    para(doc, "Short answer: we did not tune anything. Every value was fixed in our design document before the first run "
               "and copied from a published source where one existed (Table 1); for the few with no direct "
               "source, the table says what we chose and why. The only runs before the main sweep were a "
               "timing probe (a few runs of 4,000–5,000 steps, used to size the grid) and a learning sanity gate "
               "(base DQN on Breakout for 100,000 steps, run twice to check determinism). Neither was used to "
-              "change a hyperparameter. Tuning per configuration was out of reach: a single 500,000-step run "
-              "took one to six hours on our machine.")
+              "change a hyperparameter. Tuning per configuration was simply out of reach, since a single "
+              "500,000-step run took one to six hours on our machine. The timing probe did change one thing, "
+              "though not a hyperparameter: run serially, the grid would have taken about 52 hours, so we "
+              "switched to four parallel single-threaded workers.")
     table(doc, ["Hyperparameter", "Value", "Where it came from"], [
         ["Discount γ", "0.99", "DQN (Mnih et al., 2015); same in all reference studies"],
         ["Optimizer, learning rate", "Adam, 2.5 × 10⁻⁴",
@@ -250,24 +253,27 @@ def build() -> None:
         ["Evaluation", "10 episodes every 10K steps", "Our choice, balancing evaluation noise against cost"],
     ], "Table 1. Shared hyperparameters, identical for all seven configurations, and their provenance.")
     doc.add_heading("4.3 Metrics and statistics", level=2)
-    para(doc, "Each run produces 50 evaluation points. We summarize a run by two numbers: the final score, the "
+    para(doc, "Each run produces 50 evaluation points, which we boil down to two numbers: the final score, the "
               "mean of the last 10% of evaluations (steps 460K–500K), and the normalized AUC, the area under "
               "the evaluation curve divided by its step range, which rewards learning early. For each component "
               "and game we report the difference from base in both metrics with a Welch two-sample 95% "
               "confidence interval and p-value (Colas et al., 2018). Seeds are treated as independent samples: "
               "a shared seed number gives the same environment stream, but the agents diverge after the first "
-              "update. Finally, using each observed effect and the pooled seed standard deviation, we estimate "
+              "update. Last, we wanted to know how far three seeds are from enough. Using each observed effect and the pooled seed standard deviation, we estimate "
               "how many seeds per configuration a two-sided test at α = 0.05 would need for 80% power, "
-              "n = 2(z₀.₉₇₅ + z₀.₈)² σ² / Δ². Because this plugs in noisy three-seed estimates, we read the "
-              "result only as an order of magnitude.")
+              "n = 2(z₀.₉₇₅ + z₀.₈)² σ² / Δ². This plugs noisy three-seed estimates into the formula, so we "
+              "trust it only to an order of magnitude.")
     doc.add_heading("4.4 Implementation, validation, and compute", level=2)
     para(doc, "The code is a Python package (dqn_ablation/) with 162 tests (160 fast, 2 slow). They check, "
               "among other things, that Double DQN targets use online-network selection, that the PER sum tree "
               "samples in proportion to priority, that n-step returns are flushed correctly at episode ends, and "
               "that a run interrupted and resumed from a checkpoint reproduces an uninterrupted run exactly. The "
               "learning gate required base DQN to clearly beat a random policy on Breakout within 100,000 "
-              "steps; it reached 7.23 against random's 0.80 (9.0×), and a second process reproduced its "
-              f"evaluations exactly. All {n_runs} runs ran on one 4-core laptop CPU (Intel i5-8365U), four "
+              "steps. It reached 7.23 against random's 0.80 (9.0×), and a second process reproduced its "
+              "evaluations exactly, which was reassuring: runs were deterministic across processes, as our "
+              "resume-from-checkpoint tests require. The gate also took 33 minutes instead of the roughly 11 the timing "
+              "probe predicted, our first hint that this laptop slows down sharply under sustained load. "
+              f"In the end all {n_runs} runs ran on that one 4-core laptop CPU (Intel i5-8365U), four "
               f"single-threaded runs at a time, for {cpu_hours:.0f} CPU-hours in total and no money.")
     doc.add_heading("4.5 Code from other sources", level=2)
     para(doc, "We did not copy agent code from any repository; we wrote the agent, replay buffers, sum tree, "
@@ -279,7 +285,7 @@ def build() -> None:
 
     # ----------------------------------------------------------------- results
     doc.add_heading("5. Results", level=1)
-    para(doc, "Figures 1 and 2 show every component's learning curve against base. Table 2 gives the final "
+    para(doc, "Figures 1 and 2 put every component's learning curve next to base. Table 2 gives the final "
               "score and AUC of every configuration, and Table 3 each component's change from base with its "
               "confidence interval.")
     figure(doc, FIGURES / "curves_breakout.png",
@@ -317,16 +323,17 @@ def build() -> None:
               f"with a standard deviation of {agg[('nstep', 'breakout')]['final_std']:.1f}, against "
               f"{agg[('base', 'breakout')]['final_std']:.1f} for base. Double DQN came second "
               f"({d('breakout', 'double')['delta']:+.2f}). Dueling, PER, and noisy networks each moved the "
-              "final score by about one point or less, well inside the seed spread.")
+              "final score by about one point or less, which is well inside the seed spread and, honestly, "
+              "indistinguishable from nothing at this sample size.")
     para(doc, f"On Space Invaders, noisy networks ({d('space_invaders', 'noisy')['delta']:+.2f}) and n-step "
               f"({d('space_invaders', 'nstep')['delta']:+.2f}) gave the largest final gains, and n-step had the "
               f"largest AUC gain of any single component ({d('space_invaders', 'nstep', 'auc')['delta']:+.2f}). "
               f"PER had the lowest AUC of every configuration "
               f"({d('space_invaders', 'per', 'auc')['delta']:+.2f} vs. base, p = "
-              f"{d('space_invaders', 'per', 'auc')['p']:.2f}). This game is much noisier than Breakout. Base's "
-              "three seeds finished at "
+              f"{d('space_invaders', 'per', 'auc')['p']:.2f}). This game turned out to be much noisier than "
+              "Breakout. Base's three seeds finished at "
               + ", ".join(f"{final_score(runs[('base', 'space_invaders', s)]):.1f}" for s in (1, 2, 3))
-              + ", so one unusually strong base seed widens every interval on this game.")
+              + ". One lucky base seed, nearly double the other two, widens every interval on this game.")
     doc.add_heading("5.2 The combined agent", level=2)
     first100 = {(c, g): np.mean([runs[(c, g, s)][:10, 1].mean() for s in (1, 2, 3)])
                 for c in ("base", "all") for g in GAMES}
@@ -337,7 +344,7 @@ def build() -> None:
               f"every configuration on both games ({d('breakout', 'all', 'auc')['delta']:+.2f} and "
               f"{d('space_invaders', 'all', 'auc')['delta']:+.2f}). On Space Invaders it also had the best "
               f"final score ({d('space_invaders', 'all')['delta']:+.2f}, with every seed above 52). On Breakout, "
-              f"though, its early lead had closed by the end: its final score "
+              f"though, the others caught up: its final score "
               f"({d('breakout', 'all')['delta']:+.2f}) was below n-step's or double's alone. It was also the "
               f"most expensive configuration, at {hours[('all', 'breakout')]:.1f} hours per Breakout run against "
               f"{hours[('base', 'breakout')]:.1f} for base.")
@@ -354,7 +361,7 @@ def build() -> None:
               + ", ".join(f"{seeds_for_power(runs, 'space_invaders', n)} ({n})" for n in ("noisy", "nstep", "per"))
               + " on Space Invaders. Only n-step on Breakout and the combined agent on Space Invaders "
                 f"({seeds_for_power(runs, 'space_invaders', 'all')} seeds) are within reach of a modest budget. "
-                "This is the result we most want readers to take away. With three seeds, the ranking in the next "
+                "If readers remember one thing from this report, we would like it to be this. With three seeds, the ranking in the next "
                 "section is a statement about point estimates, and Henderson et al. (2018) show how easily such "
                 "point estimates move.")
 
@@ -392,12 +399,13 @@ def build() -> None:
               "100,000-transition buffer turns over only five times, which gives prioritization little history "
               "to exploit. Third, Schaul et al. (2016) cut the learning rate by a factor of four when using PER, "
               "and our fixed-hyperparameter design did not. Our data cannot separate these, and the PER effect "
-              "is itself unresolved, so we report a disagreement worth testing rather than a finding.",
+              "is itself unresolved. So we report a disagreement worth testing, not a finding. We are also "
+              "wary because our proposal predicted exactly this, and it is easy to see what you expected.",
          "Disagreement: prioritized replay.")
     para(doc, "Double DQN ranked second on Breakout, matching Obando-Ceron and Castro's Breakout result, but sat "
               "in the lower half on Space Invaders. Noisy networks led Space Invaders' final score and did "
               "little elsewhere. Hessel et al. likewise reported that the dueling, double, and noisy effects "
-              "varied by game. With two games we cannot say more than that.", "Game-dependent components.")
+              "varied by game. With only two games, we can't say more than that.", "Game-dependent components.")
     para(doc, "The combined agent is the clearest practical result. At this budget its main benefit is faster "
               "early learning, and on Space Invaders it is the only configuration whose gain over base a handful "
               "of seeds could confirm. That fits Obando-Ceron and Castro's conclusion that combining all "
@@ -412,8 +420,8 @@ def build() -> None:
               "are deep counterparts of n-step bootstrapping (Ch. 7) and prioritized sweeping (Sec. 8.4). The "
               "first carried over to a short budget; the second did not. Ch. 12's eligibility traces generalize "
               "n-step returns to λ-returns, a natural next variant. Finally, the noisy versus ε-greedy "
-              "comparison is the exploration question from the bandit chapter (Ch. 2), and in a short run the "
-              "simple, scheduled ε-greedy rule held its own.", "Connection to the course readings.")
+              "comparison is the exploration question from the bandit chapter (Ch. 2). It was satisfying to "
+              "see that in a short run the humble, scheduled ε-greedy rule held its own.", "Connection to the course readings.")
 
     # ------------------------------------------------------ merits / deficiencies
     doc.add_heading("7. Merits and deficiencies of our approach", level=1)
@@ -428,10 +436,11 @@ def build() -> None:
            "Honest statistics.")
     bullet(doc, "162 tests cover each component's mechanics, and a learning gate guarded against a pipeline "
                 "that passes every unit test while learning nothing.", "Validation.")
-    bullet(doc, "The whole study ran on a laptop at zero cost, which is the budget it is about.", "Accessibility.")
+    bullet(doc, "The whole study ran on a student laptop at zero cost, which is exactly the budget it asks about.", "Accessibility.")
     doc.add_heading("7.2 Where it falls short", level=2)
-    bullet(doc, "Three seeds leave every single-component effect unresolved (Section 5.3). This is the largest "
-                "weakness; more seeds on the two leading effects would be the first thing to fix.", "Too few seeds.")
+    bullet(doc, "Three seeds leave every single-component effect unresolved (Section 5.3). This is the biggest "
+                "weakness, and we knew it was a risk when we chose three; more seeds on the two leading effects "
+                "would be the first thing we fix.", "Too few seeds.")
     bullet(doc, "Two of MinAtar's five games, against 57 Atari games in Rainbow. Effects already differ between "
                 "our two games, so we cannot claim a general ranking.", "Too few games.")
     bullet(doc, "One shared hyperparameter set with no tuning. Obando-Ceron and Castro swept learning rates for "
@@ -442,8 +451,8 @@ def build() -> None:
            "No per-component tuning.")
     bullet(doc, "Ten evaluation episodes per point make individual evaluations noisy; averaging five "
                 "evaluations into the final score reduces this but does not remove it.", "Evaluation noise.")
-    bullet(doc, "Four runs shared a throttling 15 W CPU, so the wall-clock times in Table 2 mix algorithmic cost "
-                "with machine load.", "Rough cost measurements.")
+    bullet(doc, "Four runs shared a 15 W laptop CPU that throttled under load, so the wall-clock times in Table 2 "
+                "mix algorithmic cost with machine load.", "Rough cost measurements.")
     bullet(doc, "We did not test distributional RL, Rainbow's sixth component, or run the complementary "
                 "remove-one-from-all ablation, so our comparison with Hessel et al. mixes a budget difference "
                 "with a design difference.", "Narrower scope.")
@@ -454,11 +463,11 @@ def build() -> None:
     doc.add_heading("8. Conclusion", level=1)
     para(doc, "At 500,000 steps on MinAtar, multi-step returns are the most dependable single improvement to "
               "DQN, as both large- and small-scale studies found. Prioritized replay, ranked among the most "
-              "crucial at 200 million Atari frames, showed no benefit. All five components together learn "
+              "crucial at 200 million Atari frames, showed no benefit in our runs. All five components together learn "
               f"fastest early, at up to {max(cost.values()):.0f}× the cost. Our sturdiest finding, though, is about method: "
               "with three seeds, none of these single-component effects can be told apart from seed noise, so "
               "small-budget ablations need either many more seeds or interval estimates that make their "
-              "uncertainty explicit. Next steps, in order: more seeds for n-step and the combined agent, the "
+              "uncertainty explicit. If we kept going, our next steps would be, in order: more seeds for n-step and the combined agent, the "
               "remaining three MinAtar games, a learning-rate sweep per configuration, and a remove-one "
               "ablation from the combined agent.")
 
