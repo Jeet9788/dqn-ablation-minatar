@@ -11,3 +11,9 @@ venv/
 paper/authors_local.json
 deliverables/CSCE642_FinalPaper_*
 deliverables/*_source.zip
+
+# Kept local only
+Simple Syllabus.pdf
+deliverables/video_script.md
+deliverables/*.mp4
+*.mp4
